@@ -5,16 +5,18 @@ import { execFileSync } from 'node:child_process';
 
 const args = process.argv.slice(2);
 const PDF_ONLY = args.includes('--pdf-only');
-const rawTarget = args.find((a) => !a.startsWith('--')) || 'S-1 TEKNIK INFORMATIKA';
+const rawTarget = (args.find((a) => !a.startsWith('--')) || 'S-1 TEKNIK INFORMATIKA').trim();
 const TARGET_PENDIDIKAN = rawTarget.toUpperCase();
 
+const FOLDER_NAME = rawTarget.replace(/[<>:"/\\|?*]+/g, '_').trim() || 'output';
 const SLUG = TARGET_PENDIDIKAN.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
-const OUTPUT_DIR = process.cwd();
+const BASE_DIR = process.cwd();
+const OUTPUT_DIR = path.join(BASE_DIR, FOLDER_NAME);
 const OUT_TXT = path.join(OUTPUT_DIR, `lowongan_${SLUG}_lengkap.txt`);
 const OUT_JSON = path.join(OUTPUT_DIR, `lowongan_${SLUG}_lengkap.json`);
 const OUT_HTML = path.join(OUTPUT_DIR, `lowongan_${SLUG}_lengkap.html`);
 const OUT_PDF = path.join(OUTPUT_DIR, `lowongan_${SLUG}_lengkap.pdf`);
-const TEMPLATE_PATH = path.join(OUTPUT_DIR, 'template_laporan.html');
+const TEMPLATE_PATH = path.join(BASE_DIR, 'template_laporan.html');
 
 const HEADERS = {
   Accept: '*/*',
@@ -43,13 +45,27 @@ function escapeHtml(str) {
     .replace(/'/g, '&#39;');
 }
 
+function normalizeEdu(str) {
+  return String(str || '')
+    .toUpperCase()
+    .replace(/\bS[\s-]*1\b/g, 'S-1')
+    .replace(/\bD[\s-]*4\b/g, 'D-IV')
+    .replace(/\bD[\s-]*IV\b/g, 'D-IV')
+    .replace(/\s*-\s*/g, ' ')
+    .replace(/\bS\s+1\b/g, 'S-1')
+    .replace(/\bD\s+IV\b/g, 'D-IV')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function matchesPendidikan(namaPendidikan, target) {
   if (!namaPendidikan) return false;
+  const normTarget = normalizeEdu(target);
   const tokens = namaPendidikan
     .split('|')
-    .map((s) => s.trim().toUpperCase())
+    .map((s) => normalizeEdu(s))
     .filter(Boolean);
-  return tokens.some((t) => t === target || t === `D-IV/S-1 ${target.replace(/^S-1\s+/, '')}`);
+  return tokens.some((t) => t === normTarget || t === `D-IV/S-1 ${normTarget.replace(/^S-1\s+/, '')}`);
 }
 
 function findBrowserExecutable() {
@@ -87,13 +103,31 @@ function isSpecialRequirement(nama) {
   );
 }
 
+function detectLanguageRequirements(item) {
+  const texts = [
+    item.jobdesc || '',
+    ...(Array.isArray(item.persyaratan) ? item.persyaratan.map((p) => p.nama || '') : []),
+  ].join(' ');
+  const matches = texts.match(/\b(toefl|ielts|toeic|ept)\b/gi);
+  if (!matches) {
+    return { butuh_toefl_ielts: false, syarat_bahasa: [], label_bahasa: null };
+  }
+  const unique = [...new Set(matches.map((m) => m.toUpperCase()))];
+  return {
+    butuh_toefl_ielts: true,
+    syarat_bahasa: unique,
+    label_bahasa: `BUTUH ${unique.join('/')}`,
+  };
+}
+
 function highlightEducation(namaPendidikan, target) {
   if (!namaPendidikan) return '-';
+  const normTarget = normalizeEdu(target);
   const tokens = namaPendidikan.split('|').map((s) => s.trim()).filter(Boolean);
   return tokens
     .map((t) => {
-      const upper = t.toUpperCase();
-      if (upper === target || upper === `D-IV/S-1 ${target.replace(/^S-1\s+/, '')}`) {
+      const norm = normalizeEdu(t);
+      if (norm === normTarget || norm === `D-IV/S-1 ${normTarget.replace(/^S-1\s+/, '')}`) {
         return `<span class="edu-match">${escapeHtml(t)}</span>`;
       }
       return escapeHtml(t);
@@ -102,11 +136,12 @@ function highlightEducation(namaPendidikan, target) {
 }
 
 function buildTxt(allMatches, eventSummaries, sortedInstansi, totalKebutuhan) {
+  const totalToefl = allMatches.filter((m) => m._butuh_toefl_ielts).length;
   const lines = [];
   lines.push(`DAFTAR LENGKAP LOWONGAN CASN 2026 - KUALIFIKASI: ${TARGET_PENDIDIKAN}`);
   lines.push(`Sumber   : Portal SSCASN (api-rekrutmen.bkn.go.id)`);
   lines.push(`Tanggal  : ${new Date().toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })}`);
-  lines.push(`Total    : ${allMatches.length} formasi (${totalKebutuhan} kebutuhan) di ${sortedInstansi.length} instansi`);
+  lines.push(`Total    : ${allMatches.length} formasi (${totalKebutuhan} kebutuhan) di ${sortedInstansi.length} instansi | Butuh TOEFL/IELTS: ${totalToefl} formasi`);
   lines.push('');
   lines.push('='.repeat(80));
   lines.push('RINGKASAN PER EVENT');
@@ -136,9 +171,13 @@ function buildTxt(allMatches, eventSummaries, sortedInstansi, totalKebutuhan) {
     lines.push('-'.repeat(80));
 
     group.items.forEach((item, j) => {
-      lines.push(`  [${j + 1}] ${item.nama_jabatan || '-'} (${item.jabatan_kode || '-'})`);
+      const langTag = item._label_bahasa ? ` [${item._label_bahasa}]` : '';
+      lines.push(`  [${j + 1}] ${item.nama_jabatan || '-'} (${item.jabatan_kode || '-'})${langTag}`);
       lines.push(`      Event         : ${item._event_nama || item.nama_event || '-'}`);
       lines.push(`      Pengadaan     : ${item.jenis_pengadaan || '-'} - ${item.jenis_formasi || '-'}`);
+      if (item._label_bahasa) {
+        lines.push(`      Label Bahasa  : ${item._label_bahasa}`);
+      }
       lines.push(`      Lokasi        : ${item.lokasi_formasi || '-'}`);
       lines.push(`      Kebutuhan     : ${item.jumlah ?? '-'}`);
       lines.push(`      Usia          : ${item.usia_min ?? '-'} - ${item.usia_max ?? '-'} tahun`);
@@ -190,6 +229,7 @@ async function buildPdf(allMatches, sortedInstansi, totalKebutuhan, totalNasiona
     .map(([inst, group], idx) => {
       let minS = Infinity;
       let maxS = 0;
+      let toeflCount = 0;
       const formasiSet = new Set();
       for (const it of group.items) {
         const s1 = Number(it.penghasilan_min);
@@ -197,8 +237,10 @@ async function buildPdf(allMatches, sortedInstansi, totalKebutuhan, totalNasiona
         if (s1 > 0 && s1 < minS) minS = s1;
         if (s2 > maxS) maxS = s2;
         if (it.jenis_formasi) formasiSet.add(it.jenis_formasi);
+        if (it._butuh_toefl_ielts) toeflCount += 1;
       }
       const sRange = minS < Infinity && maxS > 0 ? `${formatRupiahCompact(minS)} - ${formatRupiahCompact(maxS)}` : '-';
+      const langCell = toeflCount > 0 ? `<span class="badge badge-bahasa">${toeflCount} TOEFL/IELTS</span>` : '-';
       return `
       <tr>
         <td class="num">${idx + 1}</td>
@@ -207,6 +249,7 @@ async function buildPdf(allMatches, sortedInstansi, totalKebutuhan, totalNasiona
         <td class="num">${group.kebutuhan.toLocaleString('id-ID')}</td>
         <td>${escapeHtml(sRange)}</td>
         <td>${escapeHtml([...formasiSet].join(', '))}</td>
+        <td>${langCell}</td>
       </tr>`;
     })
     .join('\n');
@@ -252,6 +295,7 @@ async function buildPdf(allMatches, sortedInstansi, totalKebutuhan, totalNasiona
                 <span class="card-code">(${escapeHtml(item.jabatan_kode || '-')})</span>
               </div>
               <div class="badges">
+                ${item._label_bahasa ? `<span class="badge badge-bahasa">${escapeHtml(item._label_bahasa)}</span>` : ''}
                 <span class="${badgeClass}">${escapeHtml(item.jenis_pengadaan || 'CPNS')} - ${escapeHtml(jenisFormasi)}</span>
                 <span class="badge badge-kuota">${escapeHtml(item.jumlah ?? 0)} Kuota</span>
               </div>
@@ -296,6 +340,8 @@ async function buildPdf(allMatches, sortedInstansi, totalKebutuhan, totalNasiona
     })
     .join('\n');
 
+  const totalToeflIelts = allMatches.filter((m) => m._butuh_toefl_ielts).length;
+
   const html = template
     .replaceAll('{{TITLE}}', 'Daftar Formasi CASN 2026')
     .replaceAll('{{TARGET_PENDIDIKAN}}', escapeHtml(TARGET_PENDIDIKAN))
@@ -304,6 +350,7 @@ async function buildPdf(allMatches, sortedInstansi, totalKebutuhan, totalNasiona
     .replaceAll('{{TOTAL_NASIONAL}}', totalNasional.toLocaleString('id-ID'))
     .replaceAll('{{TOTAL_KEBUTUHAN}}', totalKebutuhan.toLocaleString('id-ID'))
     .replaceAll('{{TOTAL_INSTANSI}}', sortedInstansi.length.toLocaleString('id-ID'))
+    .replaceAll('{{TOTAL_TOEFL_IELTS}}', totalToeflIelts.toLocaleString('id-ID'))
     .replaceAll('{{SALARY_RANGE}}', escapeHtml(salaryRangeText))
     .replace('{{SUMMARY_ROWS}}', summaryRows)
     .replace('{{JABATAN_ROWS}}', jabatanRows)
@@ -316,8 +363,8 @@ async function buildPdf(allMatches, sortedInstansi, totalKebutuhan, totalNasiona
 
   execFileSync(
     browserExe,
-    ['--headless', '--disable-gpu', '--no-sandbox', `--print-to-pdf=${OUT_PDF}`, fileUrl],
-    { stdio: 'inherit' }
+    ['--headless', '--disable-gpu', '--no-sandbox', '--log-level=3', `--print-to-pdf=${OUT_PDF}`, fileUrl],
+    { stdio: 'pipe' }
   );
 
   await fs.unlink(OUT_HTML).catch(() => {});
@@ -355,9 +402,13 @@ async function main() {
       });
 
       for (const item of matched) {
+        const langInfo = detectLanguageRequirements(item);
         allMatches.push({
           ...item,
           _event_nama: ev.nama_event,
+          _butuh_toefl_ielts: langInfo.butuh_toefl_ielts,
+          _syarat_bahasa: langInfo.syarat_bahasa,
+          _label_bahasa: langInfo.label_bahasa,
         });
       }
     }
@@ -378,6 +429,8 @@ async function main() {
   }
   const sortedInstansi = [...byInstansi.entries()].sort((a, b) => a[0].localeCompare(b[0], 'id'));
 
+  await fs.mkdir(OUTPUT_DIR, { recursive: true });
+
   if (!PDF_ONLY) {
     const txtContent = buildTxt(allMatches, eventSummaries, sortedInstansi, totalKebutuhan);
     await fs.writeFile(OUT_TXT, txtContent, 'utf8');
@@ -388,6 +441,8 @@ async function main() {
   await buildPdf(allMatches, sortedInstansi, totalKebutuhan, totalNasional);
 
   console.log(`\nSelesai!`);
+  await fs.mkdir(OUTPUT_DIR, { recursive: true });
+
   if (!PDF_ONLY) {
     console.log(`- File TXT : ${OUT_TXT}`);
     console.log(`- File JSON: ${OUT_JSON}`);

@@ -229,6 +229,7 @@
     .badge-disabilitas { background: #fef3c7; color: #92400e; }
     .badge-papua { background: #dcfce7; color: #166534; }
     .badge-kuota { background: #0f172a; color: #ffffff; }
+    .badge-bahasa { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
 
     .info-strip {
       display: grid;
@@ -317,7 +318,7 @@
     <div class="kpi-card">
       <div class="kpi-label">Instansi Membuka</div>
       <div class="kpi-value">{{TOTAL_INSTANSI}}</div>
-      <div class="kpi-sub">Kementerian &amp; Lembaga</div>
+      <div class="kpi-sub">{{TOTAL_TOEFL_IELTS}} formasi butuh TOEFL/IELTS</div>
     </div>
     <div class="kpi-card">
       <div class="kpi-label">Rentang Gaji</div>
@@ -335,7 +336,8 @@
         <th class="num" style="width: 65px;">Formasi</th>
         <th class="num" style="width: 75px;">Kebutuhan</th>
         <th style="width: 145px;">Rentang Gaji</th>
-        <th style="width: 130px;">Jenis Formasi</th>
+        <th style="width: 120px;">Jenis Formasi</th>
+        <th style="width: 95px;">Syarat Bahasa</th>
       </tr>
     </thead>
     <tbody>

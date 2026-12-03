@@ -1,4 +1,5 @@
 *.txt
 *.json
 *.pdf
-lowongan_*.html
+*.html
+!template_laporan.html
