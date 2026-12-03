@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <title>{{TITLE}}</title>
+  <style>
+    @page {
+      size: A4;
+      margin: 12mm 11mm 14mm 11mm;
+      @bottom-right {
+        content: "Halaman " counter(page) " / " counter(pages);
+        font-family: "Segoe UI", Arial, sans-serif;
+        font-size: 7.5pt;
+        color: #64748b;
+      }
+      @bottom-left {
+        content: "SSCASN 2026 • {{TARGET_PENDIDIKAN}}";
+        font-family: "Segoe UI", Arial, sans-serif;
+        font-size: 7.5pt;
+        color: #64748b;
+      }
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      font-family: "Segoe UI", Arial, sans-serif;
+      font-size: 8.8pt;
+      line-height: 1.4;
+      color: #1e293b;
+      margin: 0;
+      padding: 0;
+    }
+
+    .cover-banner {
+      background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 60%, #2563eb 100%);
+      color: #ffffff;
+      padding: 18px 22px;
+      border-radius: 10px;
+      margin-bottom: 12px;
+    }
+
+    .cover-banner .eyebrow {
+      font-size: 7.5pt;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: #93c5fd;
+      margin-bottom: 4px;
+      font-weight: 600;
+    }
+
+    .cover-banner h1 {
+      margin: 0 0 6px 0;
+      font-size: 16.5pt;
+      font-weight: 700;
+      letter-spacing: -0.3px;
+    }
+
+    .cover-banner .meta {
+      font-size: 8.5pt;
+      color: #dbeafe;
+      margin: 0;
+    }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+
+    .kpi-card {
+      background: #f8fafc;
+      border: 1px solid #cbd5e1;
+      border-top: 3px solid #2563eb;
+      border-radius: 7px;
+      padding: 8px 10px;
+    }
+
+    .kpi-label {
+      font-size: 7pt;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      color: #64748b;
+      margin-bottom: 2px;
+      font-weight: 600;
+    }
+
+    .kpi-value {
+      font-size: 12.5pt;
+      font-weight: 700;
+      color: #0f172a;
+    }
+
+    .kpi-sub {
+      font-size: 7pt;
+      color: #64748b;
+      margin-top: 1px;
+    }
+
+    h2.section-title {
+      font-size: 11pt;
+      font-weight: 700;
+      color: #0f172a;
+      border-bottom: 2px solid #1d4ed8;
+      padding-bottom: 4px;
+      margin: 14px 0 8px 0;
+      break-after: avoid;
+    }
+
+    table.data-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-bottom: 14px;
+      font-size: 8pt;
+    }
+
+    table.data-table th {
+      background: #1e293b;
+      color: #ffffff;
+      text-align: left;
+      padding: 6px 7px;
+      font-weight: 600;
+      border: 1px solid #1e293b;
+    }
+
+    table.data-table td {
+      padding: 5px 7px;
+      border: 1px solid #cbd5e1;
+      vertical-align: top;
+    }
+
+    table.data-table tr:nth-child(even) td {
+      background: #f8fafc;
+    }
+
+    .num {
+      text-align: right;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .page-break {
+      page-break-before: always;
+      break-before: page;
+    }
+
+    .instansi-section {
+      margin-top: 12px;
+    }
+
+    .instansi-banner {
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      border-left: 5px solid #1d4ed8;
+      border-radius: 6px;
+      padding: 8px 12px;
+      margin-bottom: 8px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      break-after: avoid;
+      page-break-after: avoid;
+    }
+
+    .instansi-banner .inst-name {
+      font-size: 10.5pt;
+      font-weight: 700;
+      color: #1e3a8a;
+    }
+
+    .instansi-banner .inst-stats {
+      font-size: 8pt;
+      color: #1e40af;
+      white-space: nowrap;
+      font-weight: 600;
+    }
+
+    .card {
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      padding: 8px 10px;
+      margin-bottom: 7px;
+      background: #ffffff;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+
+    .card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 8px;
+      margin-bottom: 5px;
+    }
+
+    .card-title {
+      font-weight: 700;
+      font-size: 9.5pt;
+      color: #0f172a;
+    }
+
+    .card-code {
+      font-weight: 500;
+      font-size: 8pt;
+      color: #64748b;
+    }
+
+    .badges {
+      display: flex;
+      gap: 4px;
+      flex-shrink: 0;
+      align-items: center;
+    }
+
+    .badge {
+      display: inline-block;
+      font-size: 7pt;
+      font-weight: 700;
+      padding: 2px 6px;
+      border-radius: 4px;
+      white-space: nowrap;
+      text-transform: uppercase;
+    }
+
+    .badge-umum { background: #dbeafe; color: #1e40af; }
+    .badge-terbaik { background: #f3e8ff; color: #6b21a8; }
+    .badge-disabilitas { background: #fef3c7; color: #92400e; }
+    .badge-papua { background: #dcfce7; color: #166534; }
+    .badge-kuota { background: #0f172a; color: #ffffff; }
+
+    .info-strip {
+      display: grid;
+      grid-template-columns: 2.2fr 1.3fr 0.7fr;
+      gap: 6px 10px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 4px;
+      padding: 5px 8px;
+      font-size: 8pt;
+      margin-bottom: 5px;
+    }
+
+    .info-label {
+      font-size: 6.8pt;
+      text-transform: uppercase;
+      color: #64748b;
+      font-weight: 600;
+      display: block;
+    }
+
+    .info-val {
+      color: #0f172a;
+      font-weight: 500;
+    }
+
+    .sub-row {
+      font-size: 7.8pt;
+      color: #334155;
+      margin-top: 3px;
+    }
+
+    .sub-row strong {
+      color: #0f172a;
+    }
+
+    .edu-match {
+      background: #dcfce7;
+      color: #166534;
+      font-weight: 700;
+      padding: 0 3px;
+      border-radius: 2px;
+    }
+
+    .req-box {
+      margin-top: 4px;
+      padding-top: 4px;
+      border-top: 1px dashed #e2e8f0;
+      font-size: 7.5pt;
+      color: #475569;
+    }
+
+    .req-box ul {
+      margin: 2px 0 0 14px;
+      padding: 0;
+    }
+
+    .req-box li {
+      margin-bottom: 1px;
+    }
+
+    .req-special {
+      color: #9a3412;
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+  <div class="cover-banner">
+    <div class="eyebrow">Laporan Formasi CASN 2026 &bull; Portal SSCASN BKN</div>
+    <h1>{{TITLE}}</h1>
+    <p class="meta">Kualifikasi Pendidikan: <strong>{{TARGET_PENDIDIKAN}}</strong> &bull; Diperbarui: {{GENERATED_AT}}</p>
+  </div>
+
+  <div class="kpi-grid">
+    <div class="kpi-card">
+      <div class="kpi-label">Total Formasi</div>
+      <div class="kpi-value">{{TOTAL_FORMASI}}</div>
+      <div class="kpi-sub">Dari {{TOTAL_NASIONAL}} formasi nasional</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Total Kebutuhan</div>
+      <div class="kpi-value">{{TOTAL_KEBUTUHAN}}</div>
+      <div class="kpi-sub">Kuota kursi tersedia</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Instansi Membuka</div>
+      <div class="kpi-value">{{TOTAL_INSTANSI}}</div>
+      <div class="kpi-sub">Kementerian &amp; Lembaga</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Rentang Gaji</div>
+      <div class="kpi-value" style="font-size: 10.5pt;">{{SALARY_RANGE}}</div>
+      <div class="kpi-sub">Min &ndash; Max penghasilan</div>
+    </div>
+  </div>
+
+  <h2 class="section-title">Ringkasan per Instansi</h2>
+  <table class="data-table">
+    <thead>
+      <tr>
+        <th style="width: 28px;">No</th>
+        <th>Instansi</th>
+        <th class="num" style="width: 65px;">Formasi</th>
+        <th class="num" style="width: 75px;">Kebutuhan</th>
+        <th style="width: 145px;">Rentang Gaji</th>
+        <th style="width: 130px;">Jenis Formasi</th>
+      </tr>
+    </thead>
+    <tbody>
+      {{SUMMARY_ROWS}}
+    </tbody>
+  </table>
+
+  <h2 class="section-title">Distribusi Jabatan Terbanyak</h2>
+  <table class="data-table">
+    <thead>
+      <tr>
+        <th style="width: 28px;">No</th>
+        <th>Nama Jabatan</th>
+        <th class="num" style="width: 70px;">Formasi</th>
+        <th class="num" style="width: 80px;">Kebutuhan</th>
+      </tr>
+    </thead>
+    <tbody>
+      {{JABATAN_ROWS}}
+    </tbody>
+  </table>
+
+  <div class="page-break"></div>
+  <h2 class="section-title" style="margin-top: 0;">Detail Formasi per Instansi</h2>
+  {{INSTANSI_SECTIONS}}
+</body>
+</html>

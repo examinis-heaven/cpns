@@ -1,10 +1,20 @@
 import fs from 'node:fs/promises';
+import fsSync from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 
-const TARGET_PENDIDIKAN = (process.argv[2] || 'S-1 TEKNIK INFORMATIKA').toUpperCase();
+const args = process.argv.slice(2);
+const PDF_ONLY = args.includes('--pdf-only');
+const rawTarget = args.find((a) => !a.startsWith('--')) || 'S-1 TEKNIK INFORMATIKA';
+const TARGET_PENDIDIKAN = rawTarget.toUpperCase();
+
+const SLUG = TARGET_PENDIDIKAN.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
 const OUTPUT_DIR = process.cwd();
-const OUT_TXT = path.join(OUTPUT_DIR, 'lowongan_s1_teknik_informatika_lengkap.txt');
-const OUT_JSON = path.join(OUTPUT_DIR, 'lowongan_s1_teknik_informatika_lengkap.json');
+const OUT_TXT = path.join(OUTPUT_DIR, `lowongan_${SLUG}_lengkap.txt`);
+const OUT_JSON = path.join(OUTPUT_DIR, `lowongan_${SLUG}_lengkap.json`);
+const OUT_HTML = path.join(OUTPUT_DIR, `lowongan_${SLUG}_lengkap.html`);
+const OUT_PDF = path.join(OUTPUT_DIR, `lowongan_${SLUG}_lengkap.pdf`);
+const TEMPLATE_PATH = path.join(OUTPUT_DIR, 'template_laporan.html');
 
 const HEADERS = {
   Accept: '*/*',
@@ -14,8 +24,23 @@ const HEADERS = {
 };
 
 function formatRupiah(num) {
-  if (num == null || Number.isNaN(Number(num))) return '-';
+  if (num == null || Number.isNaN(Number(num)) || Number(num) <= 0) return '-';
   return 'Rp ' + Number(num).toLocaleString('id-ID');
+}
+
+function formatRupiahCompact(num) {
+  if (num == null || Number.isNaN(Number(num)) || Number(num) <= 0) return '-';
+  const jt = Number(num) / 1_000_000;
+  return `Rp ${jt.toFixed(1).replace('.', ',')} jt`;
+}
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 function matchesPendidikan(namaPendidikan, target) {
@@ -27,6 +52,19 @@ function matchesPendidikan(namaPendidikan, target) {
   return tokens.some((t) => t === target || t === `D-IV/S-1 ${target.replace(/^S-1\s+/, '')}`);
 }
 
+function findBrowserExecutable() {
+  const candidates = [
+    'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+    'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+  ];
+  for (const exe of candidates) {
+    if (fsSync.existsSync(exe)) return exe;
+  }
+  throw new Error('Tidak ditemukan Microsoft Edge atau Google Chrome untuk merender PDF.');
+}
+
 async function fetchJson(url) {
   const res = await fetch(url, { headers: HEADERS });
   if (!res.ok) {
@@ -35,56 +73,35 @@ async function fetchJson(url) {
   return res.json();
 }
 
-async function main() {
-  console.log(`Mengambil daftar event SSCASN...`);
-  const eventRes = await fetchJson('https://api-rekrutmen.bkn.go.id/portal/api/event');
-  const events = eventRes.data || [];
-  console.log(`Ditemukan ${events.length} event.`);
+function getBadgeClass(jenisFormasi) {
+  const jf = (jenisFormasi || '').toUpperCase();
+  if (jf.includes('TERBAIK')) return 'badge badge-terbaik';
+  if (jf.includes('DISABILITAS')) return 'badge badge-disabilitas';
+  if (jf.includes('PAPUA')) return 'badge badge-papua';
+  return 'badge badge-umum';
+}
 
-  const allMatches = [];
-  const eventSummaries = [];
+function isSpecialRequirement(nama) {
+  return /toefl|ielts|toeic|bahasa|skck|narkoba|napza|kesehatan|jasmani|rohani|akreditasi|tinggi badan|buta warna|sertifikat/i.test(
+    nama || ''
+  );
+}
 
-  for (const ev of events) {
-    console.log(`Mengambil formasi untuk event: ${ev.nama_event} (${ev.event_id})...`);
-    const spfRes = await fetchJson(`https://api-rekrutmen.bkn.go.id/portal/api/spf/${ev.event_id}`);
-    const rows = Array.isArray(spfRes.data) ? spfRes.data : [];
-    const matched = rows.filter((item) => matchesPendidikan(item.nama_pendidikan, TARGET_PENDIDIKAN));
+function highlightEducation(namaPendidikan, target) {
+  if (!namaPendidikan) return '-';
+  const tokens = namaPendidikan.split('|').map((s) => s.trim()).filter(Boolean);
+  return tokens
+    .map((t) => {
+      const upper = t.toUpperCase();
+      if (upper === target || upper === `D-IV/S-1 ${target.replace(/^S-1\s+/, '')}`) {
+        return `<span class="edu-match">${escapeHtml(t)}</span>`;
+      }
+      return escapeHtml(t);
+    })
+    .join(' | ');
+}
 
-    console.log(`  Total formasi: ${rows.length} | Cocok (${TARGET_PENDIDIKAN}): ${matched.length}`);
-    eventSummaries.push({
-      event_id: ev.event_id,
-      nama_event: ev.nama_event,
-      total_semua: rows.length,
-      total_cocok: matched.length,
-    });
-
-    for (const item of matched) {
-      allMatches.push({
-        ...item,
-        _event_nama: ev.nama_event,
-      });
-    }
-  }
-
-  // Group by instansi
-  const byInstansi = new Map();
-  let totalKebutuhan = 0;
-
-  for (const item of allMatches) {
-    const inst = item.instansi || 'Tanpa Instansi';
-    if (!byInstansi.has(inst)) {
-      byInstansi.set(inst, { items: [], kebutuhan: 0 });
-    }
-    const group = byInstansi.get(inst);
-    group.items.push(item);
-    const jml = Number(item.jumlah) || 0;
-    group.kebutuhan += jml;
-    totalKebutuhan += jml;
-  }
-
-  const sortedInstansi = [...byInstansi.entries()].sort((a, b) => a[0].localeCompare(b[0], 'id'));
-
-  // Build TXT output
+function buildTxt(allMatches, eventSummaries, sortedInstansi, totalKebutuhan) {
   const lines = [];
   lines.push(`DAFTAR LENGKAP LOWONGAN CASN 2026 - KUALIFIKASI: ${TARGET_PENDIDIKAN}`);
   lines.push(`Sumber   : Portal SSCASN (api-rekrutmen.bkn.go.id)`);
@@ -141,12 +158,241 @@ async function main() {
     });
   });
 
-  await fs.writeFile(OUT_TXT, lines.join('\n'), 'utf8');
-  await fs.writeFile(OUT_JSON, JSON.stringify(allMatches, null, 2), 'utf8');
+  return lines.join('\n');
+}
+
+async function buildPdf(allMatches, sortedInstansi, totalKebutuhan, totalNasional) {
+  const template = await fs.readFile(TEMPLATE_PATH, 'utf8');
+
+  let globalMinSalary = Infinity;
+  let globalMaxSalary = 0;
+  const jabatanMap = new Map();
+
+  for (const item of allMatches) {
+    const sMin = Number(item.penghasilan_min);
+    const sMax = Number(item.penghasilan_max);
+    if (sMin > 0 && sMin < globalMinSalary) globalMinSalary = sMin;
+    if (sMax > globalMaxSalary) globalMaxSalary = sMax;
+
+    const jab = item.nama_jabatan || 'Lainnya';
+    if (!jabatanMap.has(jab)) jabatanMap.set(jab, { formasi: 0, kebutuhan: 0 });
+    const jg = jabatanMap.get(jab);
+    jg.formasi += 1;
+    jg.kebutuhan += Number(item.jumlah) || 0;
+  }
+
+  const salaryRangeText =
+    globalMinSalary < Infinity && globalMaxSalary > 0
+      ? `${formatRupiahCompact(globalMinSalary)} - ${formatRupiahCompact(globalMaxSalary)}`
+      : '-';
+
+  const summaryRows = sortedInstansi
+    .map(([inst, group], idx) => {
+      let minS = Infinity;
+      let maxS = 0;
+      const formasiSet = new Set();
+      for (const it of group.items) {
+        const s1 = Number(it.penghasilan_min);
+        const s2 = Number(it.penghasilan_max);
+        if (s1 > 0 && s1 < minS) minS = s1;
+        if (s2 > maxS) maxS = s2;
+        if (it.jenis_formasi) formasiSet.add(it.jenis_formasi);
+      }
+      const sRange = minS < Infinity && maxS > 0 ? `${formatRupiahCompact(minS)} - ${formatRupiahCompact(maxS)}` : '-';
+      return `
+      <tr>
+        <td class="num">${idx + 1}</td>
+        <td><strong>${escapeHtml(inst)}</strong></td>
+        <td class="num">${group.items.length.toLocaleString('id-ID')}</td>
+        <td class="num">${group.kebutuhan.toLocaleString('id-ID')}</td>
+        <td>${escapeHtml(sRange)}</td>
+        <td>${escapeHtml([...formasiSet].join(', '))}</td>
+      </tr>`;
+    })
+    .join('\n');
+
+  const topJabatan = [...jabatanMap.entries()]
+    .sort((a, b) => b[1].kebutuhan - a[1].kebutuhan)
+    .slice(0, 15);
+
+  const jabatanRows = topJabatan
+    .map(
+      ([jab, stat], idx) => `
+      <tr>
+        <td class="num">${idx + 1}</td>
+        <td>${escapeHtml(jab)}</td>
+        <td class="num">${stat.formasi.toLocaleString('id-ID')}</td>
+        <td class="num">${stat.kebutuhan.toLocaleString('id-ID')}</td>
+      </tr>`
+    )
+    .join('\n');
+
+  const instansiSections = sortedInstansi
+    .map(([inst, group], idx) => {
+      const cards = group.items
+        .map((item, j) => {
+          const jenisFormasi = item.jenis_formasi || 'UMUM';
+          const badgeClass = getBadgeClass(jenisFormasi);
+          const reqItems = Array.isArray(item.persyaratan)
+            ? item.persyaratan
+                .map((p) => {
+                  const tag = p.mandatory === 1 ? '[Wajib]' : '[Opsional]';
+                  const text = (p.nama || '').replace(/\s+/g, ' ').trim();
+                  const cls = isSpecialRequirement(text) ? ' class="req-special"' : '';
+                  return `<li${cls}><strong>${tag}</strong> ${escapeHtml(text)}</li>`;
+                })
+                .join('')
+            : '';
+
+          return `
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title">
+                ${j + 1}. ${escapeHtml(item.nama_jabatan || '-')}
+                <span class="card-code">(${escapeHtml(item.jabatan_kode || '-')})</span>
+              </div>
+              <div class="badges">
+                <span class="${badgeClass}">${escapeHtml(item.jenis_pengadaan || 'CPNS')} - ${escapeHtml(jenisFormasi)}</span>
+                <span class="badge badge-kuota">${escapeHtml(item.jumlah ?? 0)} Kuota</span>
+              </div>
+            </div>
+            <div class="info-strip">
+              <div>
+                <span class="info-label">Lokasi / Unit Kerja</span>
+                <span class="info-val">${escapeHtml(item.lokasi_formasi || '-')}</span>
+              </div>
+              <div>
+                <span class="info-label">Estimasi Gaji</span>
+                <span class="info-val">${escapeHtml(formatRupiah(item.penghasilan_min))} - ${escapeHtml(formatRupiah(item.penghasilan_max))}</span>
+              </div>
+              <div>
+                <span class="info-label">Rentang Usia</span>
+                <span class="info-val">${escapeHtml(item.usia_min ?? '-')} - ${escapeHtml(item.usia_max ?? '-')} th</span>
+              </div>
+            </div>
+            <div class="sub-row"><strong>Pendidikan:</strong> ${highlightEducation(item.nama_pendidikan, TARGET_PENDIDIKAN)}</div>
+            ${
+              item.jobdesc
+                ? `<div class="sub-row"><strong>Uraian Tugas:</strong> ${escapeHtml(item.jobdesc.replace(/\s+/g, ' ').trim())}</div>`
+                : ''
+            }
+            ${
+              reqItems
+                ? `<div class="req-box"><strong>Persyaratan Dokumen:</strong><ul>${reqItems}</ul></div>`
+                : ''
+            }
+          </div>`;
+        })
+        .join('\n');
+
+      return `
+      <div class="instansi-section">
+        <div class="instansi-banner">
+          <div class="inst-name">${idx + 1}. ${escapeHtml(inst)}</div>
+          <div class="inst-stats">${group.items.length} Formasi &bull; ${group.kebutuhan.toLocaleString('id-ID')} Kebutuhan</div>
+        </div>
+        ${cards}
+      </div>`;
+    })
+    .join('\n');
+
+  const html = template
+    .replaceAll('{{TITLE}}', 'Daftar Formasi CASN 2026')
+    .replaceAll('{{TARGET_PENDIDIKAN}}', escapeHtml(TARGET_PENDIDIKAN))
+    .replaceAll('{{GENERATED_AT}}', escapeHtml(new Date().toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })))
+    .replaceAll('{{TOTAL_FORMASI}}', allMatches.length.toLocaleString('id-ID'))
+    .replaceAll('{{TOTAL_NASIONAL}}', totalNasional.toLocaleString('id-ID'))
+    .replaceAll('{{TOTAL_KEBUTUHAN}}', totalKebutuhan.toLocaleString('id-ID'))
+    .replaceAll('{{TOTAL_INSTANSI}}', sortedInstansi.length.toLocaleString('id-ID'))
+    .replaceAll('{{SALARY_RANGE}}', escapeHtml(salaryRangeText))
+    .replace('{{SUMMARY_ROWS}}', summaryRows)
+    .replace('{{JABATAN_ROWS}}', jabatanRows)
+    .replace('{{INSTANSI_SECTIONS}}', instansiSections);
+
+  await fs.writeFile(OUT_HTML, html, 'utf8');
+
+  const browserExe = findBrowserExecutable();
+  const fileUrl = `file:///${OUT_HTML.replace(/\\/g, '/')}`;
+
+  execFileSync(
+    browserExe,
+    ['--headless', '--disable-gpu', '--no-sandbox', `--print-to-pdf=${OUT_PDF}`, fileUrl],
+    { stdio: 'inherit' }
+  );
+
+  await fs.unlink(OUT_HTML).catch(() => {});
+}
+
+async function main() {
+  let allMatches = [];
+  let eventSummaries = [];
+  let totalNasional = 0;
+
+  if (PDF_ONLY) {
+    console.log(`Mode --pdf-only: membaca ${OUT_JSON}...`);
+    const raw = await fs.readFile(OUT_JSON, 'utf8');
+    allMatches = JSON.parse(raw);
+    totalNasional = allMatches.length;
+  } else {
+    console.log(`Mengambil daftar event SSCASN...`);
+    const eventRes = await fetchJson('https://api-rekrutmen.bkn.go.id/portal/api/event');
+    const events = eventRes.data || [];
+    console.log(`Ditemukan ${events.length} event.`);
+
+    for (const ev of events) {
+      console.log(`Mengambil formasi untuk event: ${ev.nama_event} (${ev.event_id})...`);
+      const spfRes = await fetchJson(`https://api-rekrutmen.bkn.go.id/portal/api/spf/${ev.event_id}`);
+      const rows = Array.isArray(spfRes.data) ? spfRes.data : [];
+      totalNasional += rows.length;
+      const matched = rows.filter((item) => matchesPendidikan(item.nama_pendidikan, TARGET_PENDIDIKAN));
+
+      console.log(`  Total formasi: ${rows.length} | Cocok (${TARGET_PENDIDIKAN}): ${matched.length}`);
+      eventSummaries.push({
+        event_id: ev.event_id,
+        nama_event: ev.nama_event,
+        total_semua: rows.length,
+        total_cocok: matched.length,
+      });
+
+      for (const item of matched) {
+        allMatches.push({
+          ...item,
+          _event_nama: ev.nama_event,
+        });
+      }
+    }
+  }
+
+  const byInstansi = new Map();
+  let totalKebutuhan = 0;
+  for (const item of allMatches) {
+    const inst = item.instansi || 'Tanpa Instansi';
+    if (!byInstansi.has(inst)) {
+      byInstansi.set(inst, { items: [], kebutuhan: 0 });
+    }
+    const group = byInstansi.get(inst);
+    group.items.push(item);
+    const jml = Number(item.jumlah) || 0;
+    group.kebutuhan += jml;
+    totalKebutuhan += jml;
+  }
+  const sortedInstansi = [...byInstansi.entries()].sort((a, b) => a[0].localeCompare(b[0], 'id'));
+
+  if (!PDF_ONLY) {
+    const txtContent = buildTxt(allMatches, eventSummaries, sortedInstansi, totalKebutuhan);
+    await fs.writeFile(OUT_TXT, txtContent, 'utf8');
+    await fs.writeFile(OUT_JSON, JSON.stringify(allMatches, null, 2), 'utf8');
+  }
+
+  console.log(`Merender PDF menggunakan template_laporan.html...`);
+  await buildPdf(allMatches, sortedInstansi, totalKebutuhan, totalNasional);
 
   console.log(`\nSelesai!`);
-  console.log(`- File TXT : ${OUT_TXT}`);
-  console.log(`- File JSON: ${OUT_JSON}`);
+  if (!PDF_ONLY) {
+    console.log(`- File TXT : ${OUT_TXT}`);
+    console.log(`- File JSON: ${OUT_JSON}`);
+  }
+  console.log(`- File PDF : ${OUT_PDF}`);
   console.log(`- Total    : ${allMatches.length} formasi (${totalKebutuhan} kebutuhan) di ${sortedInstansi.length} instansi.`);
 }
 
